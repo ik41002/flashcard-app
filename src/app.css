@@ -1,0 +1,53 @@
+:root {
+  color-scheme: light;
+  --bg: #e8eef2;
+  --bg-accent: #d5dee6;
+  --ink: #15202b;
+  --muted: #5a6b78;
+  --line: #c5d0da;
+  --panel: #f7fafc;
+  --accent: #0b6e4f;
+  --accent-soft: #cfe8dc;
+  --danger: #9b3d2e;
+  --shadow: 0 16px 36px rgba(21, 32, 43, 0.08);
+  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+  line-height: 1.45;
+  font-weight: 400;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at 12% 0%, rgba(11, 110, 79, 0.12), transparent 34%),
+    linear-gradient(165deg, #eef3f7 0%, #e2e9ef 48%, #d8e1e9 100%);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
