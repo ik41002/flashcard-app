@@ -82,6 +82,16 @@ export function saveCards(cards) {
 }
 
 /**
+ * Return a new deck without the card with the given id.
+ * @param {Card[]} cards
+ * @param {string} id
+ * @returns {Card[]}
+ */
+export function deleteCard(cards, id) {
+  return cards.filter((card) => card.id !== id)
+}
+
+/**
  * Read an image file as a data URL for local storage.
  * @param {File} file
  * @returns {Promise<string>}

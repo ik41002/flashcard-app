@@ -2,6 +2,7 @@
   import {
     cardsForStudy,
     createId,
+    deleteCard,
     listSubjects,
     loadCards,
     normalizeCard,
@@ -126,6 +127,28 @@
     studyIndex = (studyIndex - 1 + studyDeck.length) % studyDeck.length
     showingFront = true
   }
+
+  function deleteCurrentCard() {
+    if (!currentCard) return
+    if (!confirm('Delete this flashcard? This cannot be undone.')) return
+
+    const next = deleteCard(cards, currentCard.id)
+    cards = next
+    saveCards(next)
+
+    const deck = cardsForStudy(next, subjectFilter)
+    if (deck.length === 0) {
+      studyIndex = 0
+      showingFront = true
+      status = cards.length === 0 ? 'Deck is empty. Create a card to study.' : 'No cards for this subject.'
+      if (cards.length === 0) view = 'create'
+      return
+    }
+
+    studyIndex = Math.min(studyIndex, deck.length - 1)
+    showingFront = true
+    status = `Deleted. ${deck.length} card${deck.length === 1 ? '' : 's'} in this view.`
+  }
 </script>
 
 <main>
@@ -237,6 +260,14 @@
           <button type="button" class="ghost" onclick={prevCard}>Previous</button>
           <button type="button" class="primary" onclick={flip}>Flip</button>
           <button type="button" class="ghost" onclick={nextCard}>Next</button>
+        </div>
+        <div class="actions delete-row">
+          <button type="button" class="danger" onclick={deleteCurrentCard}>
+            Delete card
+          </button>
+          {#if status}
+            <p class="status">{status}</p>
+          {/if}
         </div>
       {:else}
         <p class="empty">No cards for this subject yet.</p>
@@ -389,6 +420,18 @@
     background: transparent;
     color: var(--ink);
     border: 1px solid var(--line);
+  }
+
+  .danger {
+    border-radius: 999px;
+    padding: 0.7rem 1.15rem;
+    border: 1px solid color-mix(in srgb, #c0392b 35%, var(--line));
+    background: transparent;
+    color: #a93226;
+  }
+
+  .delete-row {
+    margin-top: 0.6rem;
   }
 
   .status {
