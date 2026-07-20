@@ -1,8 +1,11 @@
 const STORAGE_KEY = 'flashcards.v1'
 
+export const UNCATEGORIZED = 'Uncategorized'
+
 /**
  * @typedef {{
  *   id: string
+ *   subject: string
  *   frontText: string
  *   backText: string
  *   frontImage: string | null
@@ -10,21 +13,82 @@ const STORAGE_KEY = 'flashcards.v1'
  * }} Card
  */
 
+/**
+ * @param {Partial<Card> & { id: string }} card
+ * @returns {Card}
+ */
+export function normalizeCard(card) {
+  const subject = typeof card.subject === 'string' ? card.subject.trim() : ''
+  return {
+    id: card.id,
+    subject: subject || UNCATEGORIZED,
+    frontText: card.frontText ?? '',
+    backText: card.backText ?? '',
+    frontImage: card.frontImage ?? null,
+    backImage: card.backImage ?? null,
+  }
+}
+
 /** @returns {Card[]} */
 export function loadCards() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : []
+    if (!Array.isArray(parsed)) return []
+    return parsed.map(normalizeCard)
   } catch {
     return []
   }
 }
 
+/**
+ * Unique subjects from a deck, sorted A–Z.
+ * @param {Card[]} cards
+ * @returns {string[]}
+ */
+export function listSubjects(cards) {
+  return [...new Set(cards.map((card) => card.subject))].sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: 'base' }),
+  )
+}
+
+/**
+ * Filter by subject (or keep all), then sort so matching subjects group together.
+ * @param {Card[]} cards
+ * @param {string} subjectFilter `'all'` or a subject name
+ * @returns {Card[]}
+ */
+export function cardsForStudy(cards, subjectFilter) {
+  const filtered =
+    subjectFilter === 'all'
+      ? cards
+      : cards.filter((card) => card.subject === subjectFilter)
+
+  return [...filtered].sort((a, b) => {
+    const bySubject = a.subject.localeCompare(b.subject, undefined, {
+      sensitivity: 'base',
+    })
+    if (bySubject !== 0) return bySubject
+    return a.frontText.localeCompare(b.frontText, undefined, {
+      sensitivity: 'base',
+    })
+  })
+}
+
 /** @param {Card[]} cards */
 export function saveCards(cards) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(cards))
+}
+
+/**
+ * Return a new deck without the card with the given id.
+ * @param {Card[]} cards
+ * @param {string} id
+ * @returns {Card[]}
+ */
+export function deleteCard(cards, id) {
+  return cards.filter((card) => card.id !== id)
 }
 
 /**

@@ -1,11 +1,21 @@
 <script>
-  import { createId, loadCards, readImageAsDataUrl, saveCards } from './lib/storage.js'
+  import {
+    cardsForStudy,
+    createId,
+    deleteCard,
+    listSubjects,
+    loadCards,
+    normalizeCard,
+    readImageAsDataUrl,
+    saveCards,
+  } from './lib/storage.js'
   import SideEditor from './lib/SideEditor.svelte'
 
   let view = $state('create')
   let cards = $state(loadCards())
   let status = $state('')
 
+  let subject = $state('')
   let frontText = $state('')
   let backText = $state('')
   let frontImage = $state(/** @type {string | null} */ (null))
@@ -13,13 +23,17 @@
 
   let studyIndex = $state(0)
   let showingFront = $state(true)
+  let subjectFilter = $state('all')
 
   let frontFileInput = $state(/** @type {HTMLInputElement | null} */ (null))
   let backFileInput = $state(/** @type {HTMLInputElement | null} */ (null))
 
-  const currentCard = $derived(cards[studyIndex] ?? null)
+  const subjects = $derived(listSubjects(cards))
+  const studyDeck = $derived(cardsForStudy(cards, subjectFilter))
+  const currentCard = $derived(studyDeck[studyIndex] ?? null)
 
   function clearForm() {
+    subject = ''
     frontText = ''
     backText = ''
     frontImage = null
@@ -61,13 +75,14 @@
 
     const next = [
       ...cards,
-      {
+      normalizeCard({
         id: createId(),
+        subject: subject.trim(),
         frontText: frontText.trim(),
         backText: backText.trim(),
         frontImage,
         backImage,
-      },
+      }),
     ]
     cards = next
     saveCards(next)
@@ -82,10 +97,19 @@
       view = 'create'
       return
     }
-    studyIndex = Math.min(studyIndex, cards.length - 1)
+    if (subjectFilter !== 'all' && !listSubjects(cards).includes(subjectFilter)) {
+      subjectFilter = 'all'
+    }
+    const deck = cardsForStudy(cards, subjectFilter)
+    studyIndex = Math.min(studyIndex, Math.max(deck.length - 1, 0))
     showingFront = true
     status = ''
     view = 'study'
+  }
+
+  function onSubjectFilterChange() {
+    studyIndex = 0
+    showingFront = true
   }
 
   function flip() {
@@ -93,15 +117,37 @@
   }
 
   function nextCard() {
-    if (cards.length === 0) return
-    studyIndex = (studyIndex + 1) % cards.length
+    if (studyDeck.length === 0) return
+    studyIndex = (studyIndex + 1) % studyDeck.length
     showingFront = true
   }
 
   function prevCard() {
-    if (cards.length === 0) return
-    studyIndex = (studyIndex - 1 + cards.length) % cards.length
+    if (studyDeck.length === 0) return
+    studyIndex = (studyIndex - 1 + studyDeck.length) % studyDeck.length
     showingFront = true
+  }
+
+  function deleteCurrentCard() {
+    if (!currentCard) return
+    if (!confirm('Delete this flashcard? This cannot be undone.')) return
+
+    const next = deleteCard(cards, currentCard.id)
+    cards = next
+    saveCards(next)
+
+    const deck = cardsForStudy(next, subjectFilter)
+    if (deck.length === 0) {
+      studyIndex = 0
+      showingFront = true
+      status = cards.length === 0 ? 'Deck is empty. Create a card to study.' : 'No cards for this subject.'
+      if (cards.length === 0) view = 'create'
+      return
+    }
+
+    studyIndex = Math.min(studyIndex, deck.length - 1)
+    showingFront = true
+    status = `Deleted. ${deck.length} card${deck.length === 1 ? '' : 's'} in this view.`
   }
 </script>
 
@@ -132,6 +178,21 @@
     <section class="create">
       <p class="lede">Enter both sides yourself. Text, image, or both.</p>
 
+      <label class="field subject-field">
+        <span>Subject</span>
+        <input
+          type="text"
+          list="subject-suggestions"
+          placeholder="e.g. Biology, Spanish, History"
+          bind:value={subject}
+        />
+        <datalist id="subject-suggestions">
+          {#each subjects as name}
+            <option value={name}></option>
+          {/each}
+        </datalist>
+      </label>
+
       <div class="editors">
         <SideEditor
           label="Front (question)"
@@ -157,28 +218,60 @@
         {/if}
       </div>
     </section>
-  {:else if currentCard}
+  {:else}
     <section class="study">
-      <p class="meta">Card {studyIndex + 1} of {cards.length}</p>
-      <p class="side-label">{showingFront ? 'Front' : 'Back'}</p>
+      <label class="field subject-filter">
+        <span>Subject</span>
+        <select bind:value={subjectFilter} onchange={onSubjectFilterChange}>
+          <option value="all">All subjects</option>
+          {#each subjects as name}
+            <option value={name}>{name}</option>
+          {/each}
+        </select>
+      </label>
 
-      <article class="card" onclick={flip} onkeydown={(e) => e.key === 'Enter' && flip()} role="button" tabindex="0">
-        {#if showingFront ? currentCard.frontImage : currentCard.backImage}
-          <img
-            src={showingFront ? currentCard.frontImage : currentCard.backImage}
-            alt={showingFront ? 'Question image' : 'Answer image'}
-          />
-        {/if}
-        <p>
-          {(showingFront ? currentCard.frontText : currentCard.backText) || '(no text)'}
+      {#if currentCard}
+        <p class="meta">
+          Card {studyIndex + 1} of {studyDeck.length}
+          · {currentCard.subject}
         </p>
-      </article>
+        <p class="side-label">{showingFront ? 'Front' : 'Back'}</p>
 
-      <div class="actions">
-        <button type="button" class="ghost" onclick={prevCard}>Previous</button>
-        <button type="button" class="primary" onclick={flip}>Flip</button>
-        <button type="button" class="ghost" onclick={nextCard}>Next</button>
-      </div>
+        <article
+          class="card"
+          onclick={flip}
+          onkeydown={(e) => e.key === 'Enter' && flip()}
+          role="button"
+          tabindex="0"
+        >
+          {#if showingFront ? currentCard.frontImage : currentCard.backImage}
+            <img
+              src={showingFront ? currentCard.frontImage : currentCard.backImage}
+              alt={showingFront ? 'Question image' : 'Answer image'}
+            />
+          {/if}
+          <p>
+            {(showingFront ? currentCard.frontText : currentCard.backText) ||
+              '(no text)'}
+          </p>
+        </article>
+
+        <div class="actions">
+          <button type="button" class="ghost" onclick={prevCard}>Previous</button>
+          <button type="button" class="primary" onclick={flip}>Flip</button>
+          <button type="button" class="ghost" onclick={nextCard}>Next</button>
+        </div>
+        <div class="actions delete-row">
+          <button type="button" class="danger" onclick={deleteCurrentCard}>
+            Delete card
+          </button>
+          {#if status}
+            <p class="status">{status}</p>
+          {/if}
+        </div>
+      {:else}
+        <p class="empty">No cards for this subject yet.</p>
+      {/if}
     </section>
   {/if}
 
@@ -256,10 +349,51 @@
     max-width: 36rem;
   }
 
+  .field {
+    display: grid;
+    gap: 0.4rem;
+  }
+
+  .field span {
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+
+  .subject-field {
+    margin-bottom: 1rem;
+    max-width: 28rem;
+  }
+
+  .subject-filter {
+    margin-bottom: 1rem;
+    max-width: 20rem;
+  }
+
+  .field input,
+  .field select {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 0.7rem 0.9rem;
+    background: #fff;
+    color: var(--ink);
+  }
+
+  .field input:focus,
+  .field select:focus {
+    outline: 2px solid var(--accent-soft);
+    border-color: var(--accent);
+  }
+
   .editors {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
+  }
+
+  .empty {
+    margin: 1.5rem 0 0;
+    color: var(--muted);
   }
 
   .actions {
@@ -286,6 +420,18 @@
     background: transparent;
     color: var(--ink);
     border: 1px solid var(--line);
+  }
+
+  .danger {
+    border-radius: 999px;
+    padding: 0.7rem 1.15rem;
+    border: 1px solid color-mix(in srgb, #c0392b 35%, var(--line));
+    background: transparent;
+    color: #a93226;
+  }
+
+  .delete-row {
+    margin-top: 0.6rem;
   }
 
   .status {
