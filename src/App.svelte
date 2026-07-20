@@ -2,6 +2,7 @@
   import {
     cardsForStudy,
     createId,
+    deleteCard,
     listSubjects,
     loadCards,
     loadLastSubject,
@@ -9,6 +10,8 @@
     readImageAsDataUrl,
     saveCards,
     saveLastSubject,
+    countInPile,
+    setCardResult,
   } from './lib/storage.js'
   import SideEditor from './lib/SideEditor.svelte'
 
@@ -24,16 +27,27 @@
 
   let studyIndex = $state(0)
   let showingFront = $state(true)
-  let subjectFilter = $state('all')
+  let studySubject = $state('')
+  let studyPile = $state(/** @type {import('./lib/storage.js').StudyPile} */ ('unanswered'))
 
   let frontFileInput = $state(/** @type {HTMLInputElement | null} */ (null))
   let backFileInput = $state(/** @type {HTMLInputElement | null} */ (null))
 
   const subjects = $derived(listSubjects(cards))
-  const studyDeck = $derived(cardsForStudy(cards, subjectFilter))
+  const studyDeck = $derived(
+    studySubject ? cardsForStudy(cards, studySubject, studyPile) : [],
+  )
   const currentCard = $derived(studyDeck[studyIndex] ?? null)
 
   function clearCardFields() {
+  const pileLabels = {
+    unanswered: 'Unanswered',
+    wrong: 'Wrong',
+    correct: 'Correct',
+  }
+
+  function clearForm() {
+    subject = ''
     frontText = ''
     backText = ''
     frontImage = null
@@ -104,24 +118,61 @@
 
   function openStudy() {
     cards = loadCards()
-    if (cards.length === 0) {
+    const availableSubjects = listSubjects(cards)
+    if (availableSubjects.length === 0) {
       status = 'Create a flashcard first.'
       view = 'create'
       return
     }
-    if (subjectFilter !== 'all' && !listSubjects(cards).includes(subjectFilter)) {
-      subjectFilter = 'all'
+    if (!availableSubjects.includes(studySubject)) {
+      studySubject = availableSubjects[0]
     }
-    const deck = cardsForStudy(cards, subjectFilter)
+    const deck = cardsForStudy(cards, studySubject, studyPile)
     studyIndex = Math.min(studyIndex, Math.max(deck.length - 1, 0))
     showingFront = true
     status = ''
     view = 'study'
   }
 
-  function onSubjectFilterChange() {
+  function onStudySubjectChange() {
     studyIndex = 0
     showingFront = true
+    status = ''
+  }
+
+  /** @param {import('./lib/storage.js').StudyPile} pile */
+  function selectPile(pile) {
+    studyPile = pile
+    studyIndex = 0
+    showingFront = true
+    status = ''
+  }
+
+  /** @param {import('./lib/storage.js').StudyResult} result */
+  function markResult(result) {
+    if (!currentCard) return
+
+    const next = setCardResult(cards, currentCard.id, result)
+    cards = next
+    saveCards(next)
+
+    const deck = cardsForStudy(next, studySubject, studyPile)
+    if (deck.length === 0) {
+      studyIndex = 0
+      showingFront = true
+      status =
+        result === 'correct'
+          ? 'Marked correct. This pile is now empty.'
+          : 'Marked wrong. This pile is now empty.'
+      return
+    }
+
+    studyIndex = Math.min(studyIndex, deck.length - 1)
+    showingFront = true
+    status =
+      result === 'correct'
+        ? 'Marked correct — moved to the correct pile.'
+        : 'Marked wrong — moved to the wrong pile.'
   }
 
   function flip() {
@@ -138,6 +189,31 @@
     if (studyDeck.length === 0) return
     studyIndex = (studyIndex - 1 + studyDeck.length) % studyDeck.length
     showingFront = true
+  }
+
+  function deleteCurrentCard() {
+    if (!currentCard) return
+    if (!confirm('Delete this flashcard? This cannot be undone.')) return
+
+    const next = deleteCard(cards, currentCard.id)
+    cards = next
+    saveCards(next)
+
+    const deck = cardsForStudy(next, studySubject, studyPile)
+    if (deck.length === 0) {
+      studyIndex = 0
+      showingFront = true
+      status =
+        cards.length === 0
+          ? 'Deck is empty. Create a card to study.'
+          : `No ${pileLabels[studyPile].toLowerCase()} cards left in ${studySubject}.`
+      if (cards.length === 0) view = 'create'
+      return
+    }
+
+    studyIndex = Math.min(studyIndex, deck.length - 1)
+    showingFront = true
+    status = `Deleted. ${deck.length} card${deck.length === 1 ? '' : 's'} in this view.`
   }
 </script>
 
@@ -214,18 +290,47 @@
     <section class="study">
       <label class="field subject-filter">
         <span>Subject</span>
-        <select bind:value={subjectFilter} onchange={onSubjectFilterChange}>
-          <option value="all">All subjects</option>
+        <select bind:value={studySubject} onchange={onStudySubjectChange}>
           {#each subjects as name}
             <option value={name}>{name}</option>
           {/each}
         </select>
       </label>
 
+      <div class="pile-picker">
+        <span class="pile-label">Pile</span>
+        <div class="pile-buttons" role="group" aria-label="Study pile">
+          <button
+            type="button"
+            class:active={studyPile === 'unanswered'}
+            onclick={() => selectPile('unanswered')}
+          >
+            Unanswered ({countInPile(cards, studySubject, 'unanswered')})
+          </button>
+          <button
+            type="button"
+            class="wrong-pile"
+            class:active={studyPile === 'wrong'}
+            onclick={() => selectPile('wrong')}
+          >
+            Wrong ({countInPile(cards, studySubject, 'wrong')})
+          </button>
+          <button
+            type="button"
+            class="correct-pile"
+            class:active={studyPile === 'correct'}
+            onclick={() => selectPile('correct')}
+          >
+            Correct ({countInPile(cards, studySubject, 'correct')})
+          </button>
+        </div>
+      </div>
+
       {#if currentCard}
         <p class="meta">
           Card {studyIndex + 1} of {studyDeck.length}
-          · {currentCard.subject}
+          · {studySubject}
+          · {pileLabels[studyPile]} pile
         </p>
         <p class="side-label">{showingFront ? 'Front' : 'Back'}</p>
 
@@ -253,8 +358,32 @@
           <button type="button" class="primary" onclick={flip}>Flip</button>
           <button type="button" class="ghost" onclick={nextCard}>Next</button>
         </div>
+
+        {#if !showingFront}
+          <div class="actions grade-row">
+            <button type="button" class="success" onclick={() => markResult('correct')}>
+              Got it
+            </button>
+            <button type="button" class="miss" onclick={() => markResult('wrong')}>
+              Missed it
+            </button>
+          </div>
+        {:else}
+          <p class="grade-hint">Flip the card to mark your answer.</p>
+        {/if}
+
+        <div class="actions delete-row">
+          <button type="button" class="danger" onclick={deleteCurrentCard}>
+            Delete card
+          </button>
+          {#if status}
+            <p class="status">{status}</p>
+          {/if}
+        </div>
       {:else}
-        <p class="empty">No cards for this subject yet.</p>
+        <p class="empty">
+          No {pileLabels[studyPile].toLowerCase()} cards in {studySubject} yet.
+        </p>
       {/if}
     </section>
   {/if}
@@ -359,6 +488,47 @@
     max-width: 20rem;
   }
 
+  .pile-picker {
+    display: grid;
+    gap: 0.45rem;
+    margin-bottom: 1rem;
+  }
+
+  .pile-label {
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+
+  .pile-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .pile-buttons button {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.6rem 1rem;
+    background: #fff;
+    color: var(--ink);
+  }
+
+  .pile-buttons button.active {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: white;
+  }
+
+  .pile-buttons .wrong-pile.active {
+    border-color: #c0392b;
+    background: #c0392b;
+  }
+
+  .pile-buttons .correct-pile.active {
+    border-color: #1e8449;
+    background: #1e8449;
+  }
+
   .field input,
   .field select {
     width: 100%;
@@ -410,6 +580,45 @@
     background: transparent;
     color: var(--ink);
     border: 1px solid var(--line);
+  }
+
+  .danger {
+    border-radius: 999px;
+    padding: 0.7rem 1.15rem;
+    border: 1px solid color-mix(in srgb, #c0392b 35%, var(--line));
+    background: transparent;
+    color: #a93226;
+  }
+
+  .success,
+  .miss {
+    border-radius: 999px;
+    padding: 0.7rem 1.15rem;
+    border: 0;
+  }
+
+  .success {
+    background: #1e8449;
+    color: white;
+  }
+
+  .miss {
+    background: #c0392b;
+    color: white;
+  }
+
+  .grade-row {
+    margin-top: 0.75rem;
+  }
+
+  .grade-hint {
+    margin: 0.75rem 0 0;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+
+  .delete-row {
+    margin-top: 0.6rem;
   }
 
   .status {
