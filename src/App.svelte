@@ -39,15 +39,13 @@
   )
   const currentCard = $derived(studyDeck[studyIndex] ?? null)
 
-  function clearCardFields() {
   const pileLabels = {
     unanswered: 'Unanswered',
     wrong: 'Wrong',
     correct: 'Correct',
   }
 
-  function clearForm() {
-    subject = ''
+  function clearCardFields() {
     frontText = ''
     backText = ''
     frontImage = null
