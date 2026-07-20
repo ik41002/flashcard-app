@@ -51,7 +51,6 @@ export function loadCards() {
 }
 
 /**
- * Unique subjects from a deck, sorted A–Z.
  * @param {Card[]} cards
  * @returns {string[]}
  */
@@ -73,7 +72,6 @@ function matchesPile(pile, result) {
 }
 
 /**
- * Cards for one subject and one pile only (wrong, correct, or unanswered).
  * @param {Card[]} cards
  * @param {string} subject
  * @param {StudyPile} pile
@@ -98,7 +96,56 @@ export function countInPile(cards, subject, pile) {
 }
 
 /**
- * Return a new deck with the study result saved on one card.
+ * @typedef {{
+ *   subject: string
+ *   total: number
+ *   unanswered: number
+ *   wrong: number
+ *   correct: number
+ * }} SubjectStats
+ */
+
+/**
+ * @param {Card[]} cards
+ * @returns {SubjectStats[]}
+ */
+export function listSubjectStats(cards) {
+  return listSubjects(cards).map((subject) => ({
+    subject,
+    total: cards.filter((card) => card.subject === subject).length,
+    unanswered: countInPile(cards, subject, 'unanswered'),
+    wrong: countInPile(cards, subject, 'wrong'),
+    correct: countInPile(cards, subject, 'correct'),
+  }))
+}
+
+/**
+ * @param {Card[]} cards
+ * @param {string} subject
+ * @returns {Card[]}
+ */
+export function cardsForPractice(cards, subject) {
+  return cards
+    .filter((card) => card.subject === subject && card.lastResult !== 'correct')
+    .sort((a, b) => {
+      const rank = (result) => (result === null ? 0 : 1)
+      const byPile = rank(a.lastResult) - rank(b.lastResult)
+      if (byPile !== 0) return byPile
+      return a.frontText.localeCompare(b.frontText, undefined, { sensitivity: 'base' })
+    })
+}
+
+/**
+ * Correct cards in a subject, for optional review practice.
+ * @param {Card[]} cards
+ * @param {string} subject
+ * @returns {Card[]}
+ */
+export function cardsForReview(cards, subject) {
+  return cardsForStudy(cards, subject, 'correct')
+}
+
+/**
  * @param {Card[]} cards
  * @param {string} id
  * @param {StudyResult} result
@@ -132,7 +179,6 @@ export function saveCards(cards) {
 }
 
 /**
- * Return a new deck without the card with the given id.
  * @param {Card[]} cards
  * @param {string} id
  * @returns {Card[]}
@@ -142,7 +188,6 @@ export function deleteCard(cards, id) {
 }
 
 /**
- * Read an image file as a data URL for local storage.
  * @param {File} file
  * @returns {Promise<string>}
  */
