@@ -5,9 +5,11 @@
     deleteCard,
     listSubjects,
     loadCards,
+    loadLastSubject,
     normalizeCard,
     readImageAsDataUrl,
     saveCards,
+    saveLastSubject,
     countInPile,
     setCardResult,
   } from './lib/storage.js'
@@ -17,7 +19,7 @@
   let cards = $state(loadCards())
   let status = $state('')
 
-  let subject = $state('')
+  let subject = $state(loadLastSubject())
   let frontText = $state('')
   let backText = $state('')
   let frontImage = $state(/** @type {string | null} */ (null))
@@ -37,6 +39,7 @@
   )
   const currentCard = $derived(studyDeck[studyIndex] ?? null)
 
+  function clearCardFields() {
   const pileLabels = {
     unanswered: 'Unanswered',
     wrong: 'Wrong',
@@ -49,6 +52,11 @@
     backText = ''
     frontImage = null
     backImage = null
+  }
+
+  function clearForm() {
+    subject = ''
+    clearCardFields()
   }
 
   /**
@@ -72,9 +80,14 @@
   }
 
   function saveCard() {
+    const trimmedSubject = subject.trim()
     const frontOk = frontText.trim() || frontImage
     const backOk = backText.trim() || backImage
 
+    if (!trimmedSubject) {
+      status = 'Enter a subject before saving.'
+      return
+    }
     if (!frontOk) {
       status = 'Add text or an image on the front.'
       return
@@ -88,7 +101,7 @@
       ...cards,
       normalizeCard({
         id: createId(),
-        subject: subject.trim(),
+        subject: trimmedSubject,
         frontText: frontText.trim(),
         backText: backText.trim(),
         frontImage,
@@ -97,8 +110,10 @@
     ]
     cards = next
     saveCards(next)
-    clearForm()
-    status = `Saved. You have ${next.length} card${next.length === 1 ? '' : 's'}.`
+    saveLastSubject(trimmedSubject)
+    clearCardFields()
+    const inSubject = next.filter((card) => card.subject === trimmedSubject).length
+    status = `Saved to ${trimmedSubject}. ${inSubject} card${inSubject === 1 ? '' : 's'} in this subject.`
   }
 
   function openStudy() {
@@ -237,6 +252,7 @@
           placeholder="e.g. Biology, Spanish, History"
           bind:value={subject}
         />
+        <p class="field-hint">Stays filled while you add more cards to the same subject.</p>
         <datalist id="subject-suggestions">
           {#each subjects as name}
             <option value={name}></option>
@@ -263,7 +279,8 @@
 
       <div class="actions">
         <button type="button" class="primary" onclick={saveCard}>Save card</button>
-        <button type="button" class="ghost" onclick={clearForm}>Clear</button>
+        <button type="button" class="ghost" onclick={clearCardFields}>Clear card</button>
+        <button type="button" class="ghost" onclick={clearForm}>New subject</button>
         {#if status}
           <p class="status">{status}</p>
         {/if}
@@ -458,6 +475,12 @@
   .subject-field {
     margin-bottom: 1rem;
     max-width: 28rem;
+  }
+
+  .field-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.85rem;
   }
 
   .subject-filter {
