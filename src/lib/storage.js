@@ -2,6 +2,8 @@ const STORAGE_KEY = 'flashcards.v1'
 
 export const UNCATEGORIZED = 'Uncategorized'
 
+/** @typedef {'correct' | 'wrong'} StudyResult */
+
 /**
  * @typedef {{
  *   id: string
@@ -10,6 +12,7 @@ export const UNCATEGORIZED = 'Uncategorized'
  *   backText: string
  *   frontImage: string | null
  *   backImage: string | null
+ *   lastResult: StudyResult | null
  * }} Card
  */
 
@@ -26,6 +29,10 @@ export function normalizeCard(card) {
     backText: card.backText ?? '',
     frontImage: card.frontImage ?? null,
     backImage: card.backImage ?? null,
+    lastResult:
+      card.lastResult === 'correct' || card.lastResult === 'wrong'
+        ? card.lastResult
+        : null,
   }
 }
 
@@ -53,27 +60,53 @@ export function listSubjects(cards) {
   )
 }
 
+/** @typedef {'unanswered' | 'wrong' | 'correct'} StudyPile */
+
 /**
- * Filter by subject (or keep all), then sort so matching subjects group together.
+ * @param {StudyPile} pile
+ * @param {StudyResult | null} result
+ */
+function matchesPile(pile, result) {
+  if (pile === 'unanswered') return result === null
+  return result === pile
+}
+
+/**
+ * Cards for one subject and one pile only (wrong, correct, or unanswered).
  * @param {Card[]} cards
- * @param {string} subjectFilter `'all'` or a subject name
+ * @param {string} subject
+ * @param {StudyPile} pile
  * @returns {Card[]}
  */
-export function cardsForStudy(cards, subjectFilter) {
-  const filtered =
-    subjectFilter === 'all'
-      ? cards
-      : cards.filter((card) => card.subject === subjectFilter)
+export function cardsForStudy(cards, subject, pile) {
+  return cards
+    .filter((card) => card.subject === subject && matchesPile(pile, card.lastResult))
+    .sort((a, b) =>
+      a.frontText.localeCompare(b.frontText, undefined, { sensitivity: 'base' }),
+    )
+}
 
-  return [...filtered].sort((a, b) => {
-    const bySubject = a.subject.localeCompare(b.subject, undefined, {
-      sensitivity: 'base',
-    })
-    if (bySubject !== 0) return bySubject
-    return a.frontText.localeCompare(b.frontText, undefined, {
-      sensitivity: 'base',
-    })
-  })
+/**
+ * @param {Card[]} cards
+ * @param {string} subject
+ * @param {StudyPile} pile
+ * @returns {number}
+ */
+export function countInPile(cards, subject, pile) {
+  return cardsForStudy(cards, subject, pile).length
+}
+
+/**
+ * Return a new deck with the study result saved on one card.
+ * @param {Card[]} cards
+ * @param {string} id
+ * @param {StudyResult} result
+ * @returns {Card[]}
+ */
+export function setCardResult(cards, id, result) {
+  return cards.map((card) =>
+    card.id === id ? { ...card, lastResult: result } : card,
+  )
 }
 
 /** @param {Card[]} cards */
