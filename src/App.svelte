@@ -1,6 +1,7 @@
 <script>
   import {
     cardsForPractice,
+    cardsForReview,
     createId,
     deleteCard,
     listSubjectStats,
@@ -29,6 +30,7 @@
   let showingFront = $state(true)
   let studySubject = $state('')
   let studyScreen = $state(/** @type {'overview' | 'session'} */ ('overview'))
+  let studyMode = $state(/** @type {'practice' | 'review'} */ ('practice'))
 
   let frontFileInput = $state(/** @type {HTMLInputElement | null} */ (null))
   let backFileInput = $state(/** @type {HTMLInputElement | null} */ (null))
@@ -37,10 +39,20 @@
   const subjectOverview = $derived(listSubjectStats(cards))
   const studyDeck = $derived(
     studySubject && studyScreen === 'session'
-      ? cardsForPractice(cards, studySubject)
+      ? studyMode === 'review'
+        ? cardsForReview(cards, studySubject)
+        : cardsForPractice(cards, studySubject)
       : [],
   )
   const currentCard = $derived(studyDeck[studyIndex] ?? null)
+
+  /** @param {import('./lib/storage.js').Card[]} deck */
+  function deckForCurrentSession(deck) {
+    if (!studySubject) return []
+    return studyMode === 'review'
+      ? cardsForReview(deck, studySubject)
+      : cardsForPractice(deck, studySubject)
+  }
 
   function clearCardFields() {
     frontText = ''
@@ -120,6 +132,7 @@
     }
     studyScreen = 'overview'
     studySubject = ''
+    studyMode = 'practice'
     studyIndex = 0
     showingFront = true
     status = ''
@@ -129,6 +142,17 @@
   /** @param {string} subjectName */
   function openSubjectStudy(subjectName) {
     studySubject = subjectName
+    studyMode = 'practice'
+    studyScreen = 'session'
+    studyIndex = 0
+    showingFront = true
+    status = ''
+  }
+
+  /** @param {string} subjectName */
+  function openReviewStudy(subjectName) {
+    studySubject = subjectName
+    studyMode = 'review'
     studyScreen = 'session'
     studyIndex = 0
     showingFront = true
@@ -138,6 +162,7 @@
   function backToOverview() {
     studyScreen = 'overview'
     studySubject = ''
+    studyMode = 'practice'
     studyIndex = 0
     showingFront = true
     status = ''
@@ -151,23 +176,31 @@
     cards = next
     saveCards(next)
 
-    const deck = cardsForPractice(next, studySubject)
+    const deck = deckForCurrentSession(next)
     if (deck.length === 0) {
       studyIndex = 0
       showingFront = true
       status =
-        result === 'correct'
-          ? 'All cards in this subject are now marked correct.'
-          : 'No more cards left to practice in this subject.'
+        studyMode === 'review'
+          ? result === 'wrong'
+            ? 'Marked wrong — moved out of the correct review pile.'
+            : 'No more correct cards left to review in this subject.'
+          : result === 'correct'
+            ? 'All cards in this subject are now marked correct.'
+            : 'No more cards left to practice in this subject.'
       return
     }
 
     studyIndex = Math.min(studyIndex, deck.length - 1)
     showingFront = true
     status =
-      result === 'correct'
-        ? 'Marked correct.'
-        : 'Marked wrong — kept in this subject for more practice.'
+      studyMode === 'review'
+        ? result === 'correct'
+          ? 'Still correct.'
+          : 'Marked wrong — moved out of the correct review pile.'
+        : result === 'correct'
+          ? 'Marked correct.'
+          : 'Marked wrong — kept in this subject for more practice.'
   }
 
   function flip() {
@@ -194,14 +227,16 @@
     cards = next
     saveCards(next)
 
-    const deck = cardsForPractice(next, studySubject)
+    const deck = deckForCurrentSession(next)
     if (deck.length === 0) {
       studyIndex = 0
       showingFront = true
       status =
         cards.length === 0
           ? 'Deck is empty. Create a card to study.'
-          : `No more cards left to practice in ${studySubject}.`
+          : studyMode === 'review'
+            ? `No correct cards left to review in ${studySubject}.`
+            : `No more cards left to practice in ${studySubject}.`
       if (cards.length === 0) view = 'create'
       return
     }
@@ -295,6 +330,7 @@
                 <th scope="col">Unanswered</th>
                 <th scope="col">Wrong</th>
                 <th scope="col">Correct</th>
+                <th scope="col">Review</th>
               </tr>
             </thead>
             <tbody>
@@ -313,6 +349,19 @@
                   <td>{row.unanswered}</td>
                   <td>{row.wrong}</td>
                   <td>{row.correct}</td>
+                  <td>
+                    {#if row.correct > 0}
+                      <button
+                        type="button"
+                        class="subject-review-link"
+                        onclick={() => openReviewStudy(row.subject)}
+                      >
+                        Review correct ({row.correct})
+                      </button>
+                    {:else}
+                      —
+                    {/if}
+                  </td>
                 </tr>
               {/each}
             </tbody>
@@ -321,13 +370,20 @@
       {:else}
         <div class="study-session-header">
           <button type="button" class="ghost" onclick={backToOverview}>Back to overview</button>
-          <p class="meta">Studying {studySubject}</p>
+          <p class="meta">
+            {studyMode === 'review'
+              ? `Reviewing correct cards in ${studySubject}`
+              : `Studying ${studySubject}`}
+          </p>
         </div>
 
         {#if currentCard}
           <p class="meta">
             Card {studyIndex + 1} of {studyDeck.length}
             · {studySubject}
+            {#if studyMode === 'review'}
+              · Review
+            {/if}
           </p>
           <p class="side-label">{showingFront ? 'Front' : 'Back'}</p>
 
@@ -379,7 +435,11 @@
           </div>
         {:else}
           <p class="empty">
-            No cards left to practice in {studySubject}. Every card is marked correct.
+            {#if studyMode === 'review'}
+              No correct cards to review in {studySubject}.
+            {:else}
+              No cards left to practice in {studySubject}. Every card is marked correct.
+            {/if}
           </p>
           <div class="actions">
             <button type="button" class="ghost" onclick={backToOverview}>Back to overview</button>
@@ -541,6 +601,21 @@
   }
 
   .subject-link:hover {
+    text-decoration: underline;
+  }
+
+  .subject-review-link {
+    border: 0;
+    background: transparent;
+    color: #1e8449;
+    font: inherit;
+    font-weight: 600;
+    padding: 0;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .subject-review-link:hover {
     text-decoration: underline;
   }
 

@@ -51,7 +51,6 @@ export function loadCards() {
 }
 
 /**
- * Unique subjects from a deck, sorted A–Z.
  * @param {Card[]} cards
  * @returns {string[]}
  */
@@ -73,7 +72,6 @@ function matchesPile(pile, result) {
 }
 
 /**
- * Cards for one subject and one pile only (wrong, correct, or unanswered).
  * @param {Card[]} cards
  * @param {string} subject
  * @param {StudyPile} pile
@@ -108,7 +106,6 @@ export function countInPile(cards, subject, pile) {
  */
 
 /**
- * Summary counts for every subject in the deck.
  * @param {Card[]} cards
  * @returns {SubjectStats[]}
  */
@@ -123,8 +120,6 @@ export function listSubjectStats(cards) {
 }
 
 /**
- * Cards still worth practicing in a subject: unanswered first, then wrong.
- * Correct cards are excluded from the active study session.
  * @param {Card[]} cards
  * @param {string} subject
  * @returns {Card[]}
@@ -141,7 +136,16 @@ export function cardsForPractice(cards, subject) {
 }
 
 /**
- * Return a new deck with the study result saved on one card.
+ * Correct cards in a subject, for optional review practice.
+ * @param {Card[]} cards
+ * @param {string} subject
+ * @returns {Card[]}
+ */
+export function cardsForReview(cards, subject) {
+  return cardsForStudy(cards, subject, 'correct')
+}
+
+/**
  * @param {Card[]} cards
  * @param {string} id
  * @param {StudyResult} result
@@ -175,7 +179,6 @@ export function saveCards(cards) {
 }
 
 /**
- * Return a new deck without the card with the given id.
  * @param {Card[]} cards
  * @param {string} id
  * @returns {Card[]}
@@ -185,7 +188,6 @@ export function deleteCard(cards, id) {
 }
 
 /**
- * Read an image file as a data URL for local storage.
  * @param {File} file
  * @returns {Promise<string>}
  */
