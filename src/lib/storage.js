@@ -98,6 +98,49 @@ export function countInPile(cards, subject, pile) {
 }
 
 /**
+ * @typedef {{
+ *   subject: string
+ *   total: number
+ *   unanswered: number
+ *   wrong: number
+ *   correct: number
+ * }} SubjectStats
+ */
+
+/**
+ * Summary counts for every subject in the deck.
+ * @param {Card[]} cards
+ * @returns {SubjectStats[]}
+ */
+export function listSubjectStats(cards) {
+  return listSubjects(cards).map((subject) => ({
+    subject,
+    total: cards.filter((card) => card.subject === subject).length,
+    unanswered: countInPile(cards, subject, 'unanswered'),
+    wrong: countInPile(cards, subject, 'wrong'),
+    correct: countInPile(cards, subject, 'correct'),
+  }))
+}
+
+/**
+ * Cards still worth practicing in a subject: unanswered first, then wrong.
+ * Correct cards are excluded from the active study session.
+ * @param {Card[]} cards
+ * @param {string} subject
+ * @returns {Card[]}
+ */
+export function cardsForPractice(cards, subject) {
+  return cards
+    .filter((card) => card.subject === subject && card.lastResult !== 'correct')
+    .sort((a, b) => {
+      const rank = (result) => (result === null ? 0 : 1)
+      const byPile = rank(a.lastResult) - rank(b.lastResult)
+      if (byPile !== 0) return byPile
+      return a.frontText.localeCompare(b.frontText, undefined, { sensitivity: 'base' })
+    })
+}
+
+/**
  * Return a new deck with the study result saved on one card.
  * @param {Card[]} cards
  * @param {string} id

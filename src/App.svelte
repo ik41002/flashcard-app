@@ -1,8 +1,9 @@
 <script>
   import {
-    cardsForStudy,
+    cardsForPractice,
     createId,
     deleteCard,
+    listSubjectStats,
     listSubjects,
     loadCards,
     loadLastSubject,
@@ -10,7 +11,6 @@
     readImageAsDataUrl,
     saveCards,
     saveLastSubject,
-    countInPile,
     setCardResult,
   } from './lib/storage.js'
   import SideEditor from './lib/SideEditor.svelte'
@@ -28,22 +28,19 @@
   let studyIndex = $state(0)
   let showingFront = $state(true)
   let studySubject = $state('')
-  let studyPile = $state(/** @type {import('./lib/storage.js').StudyPile} */ ('unanswered'))
+  let studyScreen = $state(/** @type {'overview' | 'session'} */ ('overview'))
 
   let frontFileInput = $state(/** @type {HTMLInputElement | null} */ (null))
   let backFileInput = $state(/** @type {HTMLInputElement | null} */ (null))
 
   const subjects = $derived(listSubjects(cards))
+  const subjectOverview = $derived(listSubjectStats(cards))
   const studyDeck = $derived(
-    studySubject ? cardsForStudy(cards, studySubject, studyPile) : [],
+    studySubject && studyScreen === 'session'
+      ? cardsForPractice(cards, studySubject)
+      : [],
   )
   const currentCard = $derived(studyDeck[studyIndex] ?? null)
-
-  const pileLabels = {
-    unanswered: 'Unanswered',
-    wrong: 'Wrong',
-    correct: 'Correct',
-  }
 
   function clearCardFields() {
     frontText = ''
@@ -116,31 +113,31 @@
 
   function openStudy() {
     cards = loadCards()
-    const availableSubjects = listSubjects(cards)
-    if (availableSubjects.length === 0) {
+    if (listSubjects(cards).length === 0) {
       status = 'Create a flashcard first.'
       view = 'create'
       return
     }
-    if (!availableSubjects.includes(studySubject)) {
-      studySubject = availableSubjects[0]
-    }
-    const deck = cardsForStudy(cards, studySubject, studyPile)
-    studyIndex = Math.min(studyIndex, Math.max(deck.length - 1, 0))
+    studyScreen = 'overview'
+    studySubject = ''
+    studyIndex = 0
     showingFront = true
     status = ''
     view = 'study'
   }
 
-  function onStudySubjectChange() {
+  /** @param {string} subjectName */
+  function openSubjectStudy(subjectName) {
+    studySubject = subjectName
+    studyScreen = 'session'
     studyIndex = 0
     showingFront = true
     status = ''
   }
 
-  /** @param {import('./lib/storage.js').StudyPile} pile */
-  function selectPile(pile) {
-    studyPile = pile
+  function backToOverview() {
+    studyScreen = 'overview'
+    studySubject = ''
     studyIndex = 0
     showingFront = true
     status = ''
@@ -154,14 +151,14 @@
     cards = next
     saveCards(next)
 
-    const deck = cardsForStudy(next, studySubject, studyPile)
+    const deck = cardsForPractice(next, studySubject)
     if (deck.length === 0) {
       studyIndex = 0
       showingFront = true
       status =
         result === 'correct'
-          ? 'Marked correct. This pile is now empty.'
-          : 'Marked wrong. This pile is now empty.'
+          ? 'All cards in this subject are now marked correct.'
+          : 'No more cards left to practice in this subject.'
       return
     }
 
@@ -169,8 +166,8 @@
     showingFront = true
     status =
       result === 'correct'
-        ? 'Marked correct — moved to the correct pile.'
-        : 'Marked wrong — moved to the wrong pile.'
+        ? 'Marked correct.'
+        : 'Marked wrong — kept in this subject for more practice.'
   }
 
   function flip() {
@@ -197,14 +194,14 @@
     cards = next
     saveCards(next)
 
-    const deck = cardsForStudy(next, studySubject, studyPile)
+    const deck = cardsForPractice(next, studySubject)
     if (deck.length === 0) {
       studyIndex = 0
       showingFront = true
       status =
         cards.length === 0
           ? 'Deck is empty. Create a card to study.'
-          : `No ${pileLabels[studyPile].toLowerCase()} cards left in ${studySubject}.`
+          : `No more cards left to practice in ${studySubject}.`
       if (cards.length === 0) view = 'create'
       return
     }
@@ -286,102 +283,108 @@
     </section>
   {:else}
     <section class="study">
-      <label class="field subject-filter">
-        <span>Subject</span>
-        <select bind:value={studySubject} onchange={onStudySubjectChange}>
-          {#each subjects as name}
-            <option value={name}>{name}</option>
-          {/each}
-        </select>
-      </label>
+      {#if studyScreen === 'overview'}
+        <p class="lede">Choose a subject to study. Counts update as you mark cards.</p>
 
-      <div class="pile-picker">
-        <span class="pile-label">Pile</span>
-        <div class="pile-buttons" role="group" aria-label="Study pile">
-          <button
-            type="button"
-            class:active={studyPile === 'unanswered'}
-            onclick={() => selectPile('unanswered')}
-          >
-            Unanswered ({countInPile(cards, studySubject, 'unanswered')})
-          </button>
-          <button
-            type="button"
-            class="wrong-pile"
-            class:active={studyPile === 'wrong'}
-            onclick={() => selectPile('wrong')}
-          >
-            Wrong ({countInPile(cards, studySubject, 'wrong')})
-          </button>
-          <button
-            type="button"
-            class="correct-pile"
-            class:active={studyPile === 'correct'}
-            onclick={() => selectPile('correct')}
-          >
-            Correct ({countInPile(cards, studySubject, 'correct')})
-          </button>
-        </div>
-      </div>
-
-      {#if currentCard}
-        <p class="meta">
-          Card {studyIndex + 1} of {studyDeck.length}
-          · {studySubject}
-          · {pileLabels[studyPile]} pile
-        </p>
-        <p class="side-label">{showingFront ? 'Front' : 'Back'}</p>
-
-        <article
-          class="card"
-          onclick={flip}
-          onkeydown={(e) => e.key === 'Enter' && flip()}
-          role="button"
-          tabindex="0"
-        >
-          {#if showingFront ? currentCard.frontImage : currentCard.backImage}
-            <img
-              src={showingFront ? currentCard.frontImage : currentCard.backImage}
-              alt={showingFront ? 'Question image' : 'Answer image'}
-            />
-          {/if}
-          <p>
-            {(showingFront ? currentCard.frontText : currentCard.backText) ||
-              '(no text)'}
-          </p>
-        </article>
-
-        <div class="actions">
-          <button type="button" class="ghost" onclick={prevCard}>Previous</button>
-          <button type="button" class="primary" onclick={flip}>Flip</button>
-          <button type="button" class="ghost" onclick={nextCard}>Next</button>
-        </div>
-
-        {#if !showingFront}
-          <div class="actions grade-row">
-            <button type="button" class="success" onclick={() => markResult('correct')}>
-              Got it
-            </button>
-            <button type="button" class="miss" onclick={() => markResult('wrong')}>
-              Missed it
-            </button>
-          </div>
-        {:else}
-          <p class="grade-hint">Flip the card to mark your answer.</p>
-        {/if}
-
-        <div class="actions delete-row">
-          <button type="button" class="danger" onclick={deleteCurrentCard}>
-            Delete card
-          </button>
-          {#if status}
-            <p class="status">{status}</p>
-          {/if}
+        <div class="overview-table-wrap">
+          <table class="overview-table">
+            <thead>
+              <tr>
+                <th scope="col">Subject</th>
+                <th scope="col">Total</th>
+                <th scope="col">Unanswered</th>
+                <th scope="col">Wrong</th>
+                <th scope="col">Correct</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each subjectOverview as row}
+                <tr>
+                  <td>
+                    <button
+                      type="button"
+                      class="subject-link"
+                      onclick={() => openSubjectStudy(row.subject)}
+                    >
+                      {row.subject}
+                    </button>
+                  </td>
+                  <td>{row.total}</td>
+                  <td>{row.unanswered}</td>
+                  <td>{row.wrong}</td>
+                  <td>{row.correct}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
         </div>
       {:else}
-        <p class="empty">
-          No {pileLabels[studyPile].toLowerCase()} cards in {studySubject} yet.
-        </p>
+        <div class="study-session-header">
+          <button type="button" class="ghost" onclick={backToOverview}>Back to overview</button>
+          <p class="meta">Studying {studySubject}</p>
+        </div>
+
+        {#if currentCard}
+          <p class="meta">
+            Card {studyIndex + 1} of {studyDeck.length}
+            · {studySubject}
+          </p>
+          <p class="side-label">{showingFront ? 'Front' : 'Back'}</p>
+
+          <article
+            class="card"
+            onclick={flip}
+            onkeydown={(e) => e.key === 'Enter' && flip()}
+            role="button"
+            tabindex="0"
+          >
+            {#if showingFront ? currentCard.frontImage : currentCard.backImage}
+              <img
+                src={showingFront ? currentCard.frontImage : currentCard.backImage}
+                alt={showingFront ? 'Question image' : 'Answer image'}
+              />
+            {/if}
+            <p>
+              {(showingFront ? currentCard.frontText : currentCard.backText) ||
+                '(no text)'}
+            </p>
+          </article>
+
+          <div class="actions">
+            <button type="button" class="ghost" onclick={prevCard}>Previous</button>
+            <button type="button" class="primary" onclick={flip}>Flip</button>
+            <button type="button" class="ghost" onclick={nextCard}>Next</button>
+          </div>
+
+          {#if !showingFront}
+            <div class="actions grade-row">
+              <button type="button" class="success" onclick={() => markResult('correct')}>
+                Got it
+              </button>
+              <button type="button" class="miss" onclick={() => markResult('wrong')}>
+                Missed it
+              </button>
+            </div>
+          {:else}
+            <p class="grade-hint">Flip the card to mark your answer.</p>
+          {/if}
+
+          <div class="actions delete-row">
+            <button type="button" class="danger" onclick={deleteCurrentCard}>
+              Delete card
+            </button>
+            {#if status}
+              <p class="status">{status}</p>
+            {/if}
+          </div>
+        {:else}
+          <p class="empty">
+            No cards left to practice in {studySubject}. Every card is marked correct.
+          </p>
+          <div class="actions">
+            <button type="button" class="ghost" onclick={backToOverview}>Back to overview</button>
+          </div>
+        {/if}
       {/if}
     </section>
   {/if}
@@ -481,50 +484,64 @@
     font-size: 0.85rem;
   }
 
-  .subject-filter {
-    margin-bottom: 1rem;
-    max-width: 20rem;
-  }
-
-  .pile-picker {
-    display: grid;
-    gap: 0.45rem;
-    margin-bottom: 1rem;
-  }
-
-  .pile-label {
-    color: var(--muted);
-    font-size: 0.92rem;
-  }
-
-  .pile-buttons {
+  .study-session-header {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.55rem;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    margin-bottom: 1rem;
   }
 
-  .pile-buttons button {
+  .overview-table-wrap {
+    overflow-x: auto;
     border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 0.6rem 1rem;
-    background: #fff;
-    color: var(--ink);
+    border-radius: 16px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
   }
 
-  .pile-buttons button.active {
-    border-color: var(--ink);
-    background: var(--ink);
-    color: white;
+  .overview-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 36rem;
   }
 
-  .pile-buttons .wrong-pile.active {
-    border-color: #c0392b;
-    background: #c0392b;
+  .overview-table th,
+  .overview-table td {
+    padding: 0.85rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
   }
 
-  .pile-buttons .correct-pile.active {
-    border-color: #1e8449;
-    background: #1e8449;
+  .overview-table th {
+    color: var(--muted);
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .overview-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .overview-table tbody tr:hover {
+    background: color-mix(in srgb, white 70%, var(--bg-accent));
+  }
+
+  .subject-link {
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 600;
+    padding: 0;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .subject-link:hover {
+    text-decoration: underline;
   }
 
   .field input,
