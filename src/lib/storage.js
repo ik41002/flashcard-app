@@ -1,4 +1,5 @@
 const STORAGE_KEY = 'flashcards.v1'
+const LAST_SUBJECT_KEY = 'flashcards.v1.lastSubject'
 
 export const UNCATEGORIZED = 'Uncategorized'
 
@@ -74,6 +75,22 @@ export function cardsForStudy(cards, subjectFilter) {
       sensitivity: 'base',
     })
   })
+}
+
+/** @returns {string} */
+export function loadLastSubject() {
+  try {
+    const raw = localStorage.getItem(LAST_SUBJECT_KEY)
+    return typeof raw === 'string' ? raw : ''
+  } catch {
+    return ''
+  }
+}
+
+/** @param {string} subject */
+export function saveLastSubject(subject) {
+  const trimmed = subject.trim()
+  if (trimmed) localStorage.setItem(LAST_SUBJECT_KEY, trimmed)
 }
 
 /** @param {Card[]} cards */
